@@ -18,6 +18,7 @@ Check the diff against the project's own rules, not general taste:
 - Check layer and module boundaries the docs define: what may import what, where logic of each kind belongs, and what must stay internal.
 - If the PR changes a convention, check that it updated the docs that state it. If it changes architecture, check the system map or equivalent the docs name.
 - If the PR adds a failure or degrade path, check where a human can see it.
+- If the PR adds or changes a model prompt next to labelled cases or a doc that states the same rules (a case set, an eval README), check every rule and definition against them, both ways. A rule in one and missing or different in the other is a finding.
 
 ## Acceptance criteria (sonnet)
 

@@ -102,7 +102,7 @@ Draft the section below and show it to the user. Revise it until they approve.
 
 **Prototype** — the prototype folder, linked pinned to the commit (`https://github.com/<repo>/tree/<sha>/<folder>`); variant <name>. Run: `<command>`, then open these URLs (chosen variant and `now`): `<URL per screen and phase>`. Copies: `<copy>` ← `<original>` @ `<sha>`, one per line. What it settled and the chosen layout in words. For a UI change with no prototype, write why it was skipped. Omit this line only when nothing a user sees changes.
 
-**Verification** — the tests to add, and how the agent checks the result in a browser if the change is visible.
+**Verification** — the tests to add, and how the agent checks the result in a browser if the change is visible. A step that spends money on real models (an eval, a story run) says "ship-story runs it", not "the implementer runs it": the unattended build may not spend money.
 
 **Human test** — the 2–5 things the user should try on the PR's preview before merging, as steps.
 

@@ -31,6 +31,7 @@ In prep mode:
 - Run sections 1 to 5 only. Then stop. Never offer or do a merge, and skip sections 6 to 8.
 - Every question that needs the user goes into the report's **Needs your decision**, with your recommendation. Lessons go into **Lessons proposed** as `proposed`. Apply neither.
 - A fix that needs the user's call is a question, not a fix, exactly as in interactive mode.
+- A step that deploys anything, even an eval store, is refused unattended. Put it under **Needs your decision** as a command for the user, and run what depends on it in the interactive session.
 - Set the report's mode to `prep (unattended)` and its status to `Prepped: <n> decisions` or `Prepped: ready to merge`. An interactive run switches the mode to `with the user` when it takes over.
 - The loop owns the board. Never change board status.
 - Your run ends when you end your turn. Run every subagent and command in the foreground, and never end your turn while one is still running. The one exception is the story eval (section 2), which runs as a background command you wait on with foreground `until` loops.
