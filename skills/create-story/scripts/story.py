@@ -184,6 +184,41 @@ def set_field(cfg, project_id, item_id, field_name, option_name):
         "--field-id", field["id"], "--single-select-option-id", option["id"])
 
 
+def set_priority(cfg, repo_name, number, project_id, item_id, option_name):
+    # An org-level Priority issue field shows on the board as a read-only Priority column,
+    # so set it on the issue; fall back to a board-only Priority field.
+    query = ("query($o: String!) { organization(login: $o) { issueFields(first: 50) { nodes {"
+             " ... on IssueFieldSingleSelect { id name options { id name } } } } } }")
+    result = subprocess.run(["gh", "api", "graphql", "-f", f"query={query}", "-f", f"o={cfg['owner']}"],
+                            capture_output=True, text=True)
+    fields = [] if result.returncode != 0 else \
+        json.loads(result.stdout)["data"]["organization"]["issueFields"]["nodes"]
+    field = next((f for f in fields if f.get("name") == "Priority"), None)
+    if not field:
+        return set_field(cfg, project_id, item_id, "Priority", option_name)
+    option = next((o for o in field["options"] if o["name"].lower() == option_name.lower()), None)
+    if not option:
+        return warn(f"no Priority option {option_name!r}; leaving it unset")
+    node = run("gh", "issue", "view", str(number), "--repo", repo_name, "--json", "id", "-q", ".id")
+    run("gh", "api", "graphql", "-f",
+        "query=mutation($id: ID!, $f: ID!, $o: ID!) { setIssueFieldValue(input: {issueId: $id,"
+        " issueFields: [{fieldId: $f, singleSelectOptionId: $o}]}) { clientMutationId } }",
+        "-f", f"id={node}", "-f", f"f={field['id']}", "-f", f"o={option['id']}")
+
+
+def priority_of(repo_name, number):
+    owner, name = repo_name.split("/")
+    query = ("query($o: String!, $n: String!, $i: Int!) { repository(owner: $o, name: $n) { issue(number: $i) {"
+             " issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field {"
+             " ... on IssueFieldSingleSelect { name } } } } } } } }")
+    result = subprocess.run(["gh", "api", "graphql", "-f", f"query={query}", "-f", f"o={owner}",
+                             "-f", f"n={name}", "-F", f"i={number}"], capture_output=True, text=True)
+    if result.returncode != 0:
+        return None
+    nodes = json.loads(result.stdout)["data"]["repository"]["issue"]["issueFieldValues"]["nodes"]
+    return next((v["name"] for v in nodes if (v.get("field") or {}).get("name") == "Priority"), None)
+
+
 def create(args):
     cfg, repo_name = config(), repo()
     body = Path(args.body_file).read_text()
@@ -211,7 +246,7 @@ def create(args):
                              "--url", url, "--format", "json"))["id"]
     set_field(cfg, project_id, item_id, "Status", args.status)
     if args.priority:
-        set_field(cfg, project_id, item_id, "Priority", args.priority)
+        set_priority(cfg, repo_name, number, project_id, item_id, args.priority)
 
     print(json.dumps({"created": True, "title": args.title, "issue_number": number, "issue_url": url}))
 
@@ -230,6 +265,7 @@ def verify(number):
         "format_ok": ok,
         "labels": labels,
         "type": (issue.get("issueType") or {}).get("name"),
+        "priority": priority_of(repo_name, number),
         "board": [{"project": p.get("title"), "status": (p.get("status") or {}).get("name")} for p in on_board],
     }, indent=1))
     if not ok or not on_board:
