@@ -159,7 +159,9 @@ def main(argv):
         prs = json.loads(run("gh", "pr", "list", "--state", "open", "--limit", "200",
                              "--json", "url,headRefName"))
         for pr in prs:
-            if pr["headRefName"].startswith(f"{int(rest[0])}_"):
+            # issue-worktree names a branch <n>_<slug> or issue-<n>
+            branch, n = pr["headRefName"], int(rest[0])
+            if branch.startswith(f"{n}_") or branch == f"issue-{n}":
                 print(f"{pr['url']}\t{pr['headRefName']}")
                 return
     elif command == "status" and len(rest) == 1:
