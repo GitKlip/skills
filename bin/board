@@ -7,7 +7,9 @@ issues; status and set also work on closed ones, so a merged issue can be moved 
 `gh project item-list` returned no items for a board that has them.
 
   board list <status>         issues in that column, in board order (number, has-design, title)
-  board next-ready            first Ready issue whose body has a "## Design" section
+  board next-ready            first Ready issue whose body has a "## Design" section and
+                              no open issue on its "Depends on" line (skips say why on stderr)
+  board waits <issue>         the open issues its "Depends on" line names, one per line
   board status <issue>        the issue's current column
   board pr <issue>            the issue's open PR, as "<url><TAB><branch>"; empty if none.
                               Build branches are named <issue>_<words>, e.g. 168_llm_judge
@@ -16,11 +18,15 @@ issues; status and set also work on closed ones, so a merged issue can be moved 
                               above / below every other card already in that column
 """
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 DESIGN_HEADING = "## Design"
+# A hard prerequisite is written on a line starting "Depends on" (create-story), e.g.
+# "Depends on: #328 Write the World Bible" or "**Depends on:** #332, #334".
+DEPENDS_LINE = re.compile(r"^\W*depends on\b(.*)$", re.IGNORECASE | re.MULTILINE)
 
 ITEMS_QUERY = """
 query($owner: String!, $number: Int!, $after: String) {
@@ -102,12 +108,34 @@ def load_board():
                 "number": issue["number"],
                 "title": issue["title"],
                 "has_design": DESIGN_HEADING in (issue.get("body") or ""),
+                "depends_on": depends_on(issue.get("body") or ""),
             })
         if not page["pageInfo"]["hasNextPage"]:
             break
         after = page["pageInfo"]["endCursor"]
     project["every_item"] = every_item
     return project, items
+
+
+def depends_on(body):
+    numbers = []
+    for line in DEPENDS_LINE.findall(body):
+        numbers += [int(n) for n in re.findall(r"#(\d+)", line)]
+    return numbers
+
+
+def open_dependencies(items, item):
+    """The issues on item's Depends-on line that are still open; ones off the board are asked of gh."""
+    by_number = {i["number"]: i for i in items}
+    waiting = []
+    for n in item["depends_on"]:
+        if n in by_number:
+            is_open = by_number[n]["open"]
+        else:
+            is_open = run("gh", "issue", "view", str(n), "--json", "state", "-q", ".state") == "OPEN"
+        if is_open:
+            waiting.append(n)
+    return waiting
 
 
 def move_within_column(project, item_id, status, where):
@@ -152,9 +180,17 @@ def main(argv):
     elif command == "next-ready" and not rest:
         for item in items:
             if item["open"] and (item["status"] or "").lower() == "ready" and item["has_design"]:
+                waiting = open_dependencies(items, item)
+                if waiting:
+                    print(f"board: skipping #{item['number']}: it depends on "
+                          f"{', '.join('#' + str(n) for n in waiting)}, still open", file=sys.stderr)
+                    continue
                 print(item["number"])
                 return
         sys.exit(1)
+    elif command == "waits" and len(rest) == 1:
+        for n in open_dependencies(items, find(items, int(rest[0]))):
+            print(n)
     elif command == "pr" and len(rest) == 1:
         prs = json.loads(run("gh", "pr", "list", "--state", "open", "--limit", "200",
                              "--json", "url,headRefName"))
