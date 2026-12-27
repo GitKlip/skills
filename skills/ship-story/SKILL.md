@@ -86,6 +86,8 @@ Read every finding yourself, against the code it points at. Keep only the ones y
 - **Out of scope**: a new feature or design change that belongs to other work, not a bug. Offer it as a follow-up issue. Never build it in this PR.
 - **Merge note**: not a code change, but something the user must know when merging or rolling back, such as "undoing this schema change breaks the deploy once rows use the new value". It goes under **Before you merge** in the report and in the merge offer, never into a list of findings to fix.
 
+A fix that adds an exception to a rule, list or pattern that already got one (a stop list, then a second list, then a special case) is never Small, however few lines it takes. The approach is wrong, not the entry: check whether an ADR or the agent docs rule it out, and ask the user with replacing it as the recommendation (#332 patched a word list three times).
+
 A finding that is a design, product or scope call, or conflicts with the agreed design, is a question whatever its size. Don't fix it.
 
 ## 4. Fix, simplify, validate

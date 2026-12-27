@@ -47,6 +47,8 @@ Steer the questions toward what an unattended implementer would otherwise have t
 - which existing patterns, modules or conventions to follow, and which to avoid
 - how "done" is verified: tests that should exist, and any manual or visual check
 
+When a question is how code should tell what some text means (prose, a player's words, a model's answer), one option must be asking a model, and it is the default recommendation. Never offer only word lists, patterns or stop lists, even when the issue suggests them (#332 did, and the list had to be deleted at ship time).
+
 The decisions are the user's. Your recommendations are proposals until the user replies. These rules override `grilling`'s round format:
 
 - Ask at most 4 questions per round, the most consequential first. Hold the rest for later rounds.
