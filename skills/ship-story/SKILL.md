@@ -1,6 +1,6 @@
 ---
 name: ship-story
-description: Take an issue whose PR is In review to merged, with the user. Runs fresh reviews, a UI run-through and simplification, fixes what it confirms, posts a report on the PR, and merges only when the user says "merge". Pass an issue number to ship that one instead of the top of In review. With --prep (run by build-ready-features, unattended), it does the checks, fixes and report, then stops before any question or merge.
+description: Take an issue whose PR is In review to merged, with the user. Runs fresh reviews and a small real-model check, then simplification, a UI run-through and changed-feature QA once, fixes what it confirms, posts a report on the PR, and merges only when the user says "merge". Pass an issue number to ship that one instead of the top of In review. With --prep (run by build-ready-features, unattended), it does the checks, fixes and report, then stops before any question or merge.
 disable-model-invocation: false
 argument-hint: "[issue-number] [--prep]"
 ---
@@ -34,7 +34,7 @@ In prep mode:
 - A step that deploys anything, even an eval store, is refused unattended. Put it under **Needs your decision** as a command for the user, and run what depends on it in the interactive session.
 - Set the report's mode to `prep (unattended)` and its status to `Prepped: <n> decisions` or `Prepped: ready to merge`. An interactive run switches the mode to `with the user` when it takes over.
 - The loop owns the board. Never change board status.
-- Your run ends when you end your turn. Run every subagent and command in the foreground, and never end your turn while one is still running. The one exception is the story eval (section 2), which runs as a background command you wait on with foreground `until` loops.
+- Your run ends when you end your turn. Run every subagent and command in the foreground, and never end your turn while one is still running. The one exception is the small check (section 2), which may run as a background command you wait on with foreground `until` loops.
 - End your final message with exactly one line: `RESULT: PREPPED <report comment url>` or `RESULT: FAILED <one-line reason>`.
 
 When the user later runs `/ship-story <n>`, it finds the prep report through the resume rule below and goes straight to section 6.
@@ -61,18 +61,15 @@ Start every check below at once, each as its own fresh subagent. A subagent gets
 | Security | opus | `security-review` skill on the branch |
 | Acceptance criteria | sonnet | brief in reviewers.md |
 | Test integrity | sonnet | brief in reviewers.md |
-| UI run-through | sonnet | the committed run-through command from `## Shipping`; skip if the change can't affect the UI |
-| Changed-feature QA | sonnet | brief in reviewers.md; only if the change is visible in a UI |
 
 Add these only when the diff calls for them:
 
 - **Schema safety**, when the schema file changes: opus, using the `convex-migration-helper` skill. Check the change against the shape of the production data. It blocks the merge if it needs a migration plan.
 - **Backend performance**, when queries or indexes change: opus, using the `convex-performance-audit` skill, limited to what the diff touches.
-- **Story eval** (real models, costs money), when the diff touches a path the agent docs list as story-affecting: run it as they describe (reference, runs, compare, budget). Otherwise record "skipped: no story-affecting change". It runs in prep mode too. If the printed estimate is over the budget, don't run it; make it a question. A `worse` verdict is a question for the user, never a merge block on its own. Start it after the code reviews' fixes land, alongside the browser checks, so it measures the code that would merge; it uses its own in-memory backend, so it doesn't collide with them. Runs take hours, so run them in parallel as far as the agent docs allow, start them as one background command, and keep working; in prep mode, wait for it with foreground `until` loops before ending the turn.
+- **Small check** (real models, costs a little money), when the diff touches a path the agent docs list as story-affecting: start it with the reviews, as the design's Verification and the agent docs describe (scenario, turns, runs, budget), so its findings join the one fix batch in section 4. Otherwise record "skipped: no story-affecting change". It runs in prep mode too. If the printed expected cost is over the budget, don't run it; make it a question. A miss (an error, a refusal, a contradiction, or what the design says to look for) is a finding like any other. Rerun it only if a fix touches a story-affecting path. A `worse` verdict from any scored comparison is a question for the user, never a merge block on its own.
+- **Full eval before merge**, only in the cases the agent docs name (for example, a change of default model). Follow them for the reference, runs, compare and budget, and never run it on a printed estimate over the budget; make that a question.
 
-The two browser checks (UI run-through and changed-feature QA) run one after the other, never at the same time: both start a dev server in the same worktree and push to the same backend, so running them together makes one fail for reasons that aren't the PR's. Start them after the code reviews' fixes land, since a fix round would repeat them anyway.
-
-If the `## Shipping` section names no UI run-through command, or the command doesn't exist yet, say so in the report and ask the user to do the run-through by hand.
+The two browser checks (UI run-through and changed-feature QA) are not part of this parallel round. They run once, in section 4, after all fixes and simplify, so a fix round never repeats them.
 
 While they run, check CI on the head commit (`gh pr checks <url>`) and list every review thread and bot comment that has no answer, including the system-map check.
 
@@ -94,8 +91,10 @@ A finding that is a design, product or scope call, or conflicts with the agreed 
 
 1. Fix every serious and small finding in one batch: give the full list to one fix subagent, not one per finding. Work test-first whenever a fix changes behavior: write a test that fails because of the problem, then fix it. Ask the fix subagent to show each new test failing before its fix, and to list those runs in its report. Use sonnet when every fix is fully specified, and opus when any isn't. If a small fix breaks validation or turns out bigger than it looked, revert it and make it a larger finding instead.
 2. Simplify. Run the `simplify` skill on the PR's changed code only (sonnet). Behavior must not change.
-3. Validate locally with the project's validate command (see the agent docs) before each push, then push. CI on the new head commit is the final word.
-4. If the fixes touched UI code, run the UI run-through again.
+3. Validate locally with the project's validate command (see the agent docs) before each push, then push. Tests gate the push and CI, not the commit hook. CI on the new head commit is the final word.
+4. Then run the browser checks once, on the final code, one after the other and never at the same time (both start a dev server in the same worktree and push to the same backend): the UI run-through (the committed run-through command from `## Shipping`; skip if the change can't affect the UI), then changed-feature QA (brief in reviewers.md; only if the change is visible in a UI). Fix what they confirm as in step 1. Repeat a check only if a later change touches what it covers.
+
+If the `## Shipping` section names no UI run-through command, or the command doesn't exist yet, say so in the report and ask the user to do the run-through by hand.
 
 If a fix keeps failing, stop fixing it, revert your own change to it, and make it a question for the user.
 
@@ -139,8 +138,9 @@ Post the report on the PR as soon as the checks are done, before asking the user
 - Changed-feature QA: <what was checked, what was seen>
 - Couldn't verify: <steps a human should try on the preview, or none>
 
-### Story eval
-- <ran: reference, runs, cost, verdicts per rubric and code-counted number / skipped: reason>
+### Story checks
+- Small check: <ran: scenario, turns, runs, cost, what was read and found / skipped: reason>
+- Full eval before merge: <ran: reference, runs, cost, verdicts / not needed>
 
 ### Offered, not run
 - <anything a check would have run but didn't, with its command and rough cost>
@@ -170,12 +170,12 @@ Update the report after each round.
 Before offering the merge, bring the branch up to date with the default branch by **merging it in** (never rebase, since that would need a force-push):
 
 - Resolve mechanical conflicts yourself: lockfiles, generated files, import lists, the system map. If the PR adds an ADR whose number the default branch already uses, renumber it, following the agent docs. For a conflict in logic, show the user both sides with a recommendation, and wait.
-- If the default branch moved, validate again, run the UI run-through again, and push.
+- If the default branch moved, validate and push, then let CI validate the merged result. Repeat the UI run-through only after product-code conflicts, or when the default branch brought screen or turn-pipeline changes.
 
 The gate is clear only when all of these are true:
 
 - CI passed on the head commit. If CI didn't run (for example, its path filters skip this diff), the full local validation passed instead.
-- The UI run-through passed, or the user did it by hand.
+- The UI run-through passed (still current under the rule above), or the user did it by hand.
 - No serious finding is open, and no question is unanswered.
 - Every acceptance criterion has evidence.
 - The PR contains no prototype folder (the agent docs name it). If the build left one, delete it in its own commit.
@@ -191,4 +191,5 @@ On "merge", squash-merge with the PR title as the subject and `Closes #<n>` in t
 - Watch the production deploy and the post-deploy smoke run that the `## Shipping` section names, and report the result.
 - **If either fails**, file a bug issue linked to this one with the `create-story` skill, put it at the top of Backlog (`board set <bug> Backlog --top`), and offer the user a rollback with the exact steps. Don't roll back yourself.
 - **Clean up**, with the `finishing-a-development-branch` skill's safety rules: remove the PR's worktree, local branch and remote branch, if GitHub didn't already delete it. The prototype went with the branch, and the design's link to it still works.
+- **Batch count**: count the merges since the newest eval baseline that touched a story-affecting path, with the command the agent docs name. At the threshold they give, offer the full eval with its expected cost. Run it only on the user's yes, as the docs describe. A `worse` verdict is shown to the user with the numbers; never act on it without their yes.
 - Update the report's status for the last time, and confirm in one line. Offer to ship the next In review issue.
