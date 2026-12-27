@@ -34,7 +34,7 @@ In prep mode:
 - A step that deploys anything, even an eval store, is refused unattended. Put it under **Needs your decision** as a command for the user, and run what depends on it in the interactive session.
 - Set the report's mode to `prep (unattended)` and its status to `Prepped: <n> decisions` or `Prepped: ready to merge`. An interactive run switches the mode to `with the user` when it takes over.
 - The loop owns the board. Never change board status.
-- Your run ends when you end your turn. Run every subagent and command in the foreground, and never end your turn while one is still running. The one exception is the small check (section 2), which may run as a background command you wait on with foreground `until` loops.
+- Your run ends when you end your turn. Run every subagent and command in the foreground, and never end your turn while one is still running. The one exception is a real-model run (the small check or a full eval, section 2), which may run as a background command you wait on with foreground `until` loops.
 - End your final message with exactly one line: `RESULT: PREPPED <report comment url>` or `RESULT: FAILED <one-line reason>`.
 
 When the user later runs `/ship-story <n>`, it finds the prep report through the resume rule below and goes straight to section 6.
