@@ -104,7 +104,9 @@ Draft the section below and show it to the user. Revise it until they approve.
 
 **Prototype** — the prototype folder, linked pinned to the commit (`https://github.com/<repo>/tree/<sha>/<folder>`); variant <name>. Run: `<command>`, then open these URLs (chosen variant and `now`): `<URL per screen and phase>`. Copies: `<copy>` ← `<original>` @ `<sha>`, one per line. What it settled and the chosen layout in words. For a UI change with no prototype, write why it was skipped. Omit this line only when nothing a user sees changes.
 
-**Verification** — the tests to add, and how the agent checks the result in a browser if the change is visible. A step that spends money on real models (an eval, a story run) says "ship-story runs it", not "the implementer runs it": the unattended build may not spend money.
+**Verification** — the tests to add, and how the agent checks the result in a browser if the change is visible. A step that spends money on real models (an eval, a story run) says "ship-story runs it", not "the implementer runs it": the unattended build may not spend money. Also name:
+- **Keyless full-game test**: for any change to the turn pipeline or core game loop, the test that plays a whole game with no keys or network (the project's agent docs name it), or "none" and why.
+- **Small real-model check**: for a change that affects what the models are asked or how their answers are used, the scenario, the number of turns, the number of runs, and what to look for in the output (errors, refusals, contradictions, or something the design names). The project's shipping doc names the size and budget of a small check; stay inside them. If the change affects no model behavior, write "none" and why.
 
 **Human test** — the 2–5 things the user should try on the PR's preview before merging, as steps.
 
@@ -116,7 +118,7 @@ Write the body to a temp file and run `gh issue edit <n> --body-file <file>`, wh
 
 ## 5. Commit, push, mark it Ready
 
-1. In the issue's worktree, commit the doc changes and the prototype on the issue branch, as separate commits. Run the project's format command on the changed docs first. If the commit hook runs the full validation, `--no-verify` is fine for these commits, because they hold no product code.
+1. In the issue's worktree, commit the doc changes and the prototype on the issue branch, as separate commits. Run the project's format command on the changed docs first. Use `--no-verify` only if the agent docs allow it for commits with no product code (these hold none). Tests gate the push and CI, not the commit hook.
 2. Before pushing, check the agent docs for what a push triggers (a preview deploy, a backend deploy). If they say a push deploys anything shared, follow what they say, and tell the user before you push. Then push the branch (`git push -u origin <branch>`).
 3. Stop the dev server you started (kill its process; don't leave it running in the background). Restore every file it rewrote, the way the agent docs say (for example `git checkout <file>`), and check `git status` is clean: the build loop won't start in a dirty worktree.
 4. If the design links the prototype, put the pushed commit's SHA in that link, then update the issue body again. Then tell the user the GitHub link, plus the run command and URLs from step 3a.
