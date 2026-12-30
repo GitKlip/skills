@@ -71,6 +71,7 @@ The loop moves the issue on the board. Never change board status yourself.
    - **Prototype comparison**, if the design named a prototype: each screen and state compared, and every difference from the prototype with its reason, or "none"
    - **How to test**: the design's Human test steps, adjusted to what was actually built, for the human to run on the preview deploy
    - **Pitfalls checked**: before opening the PR, re-read the known pitfalls in the root agent docs and in the AGENTS.md or CLAUDE.md of every folder above a changed file (`git diff --name-only origin/<default>...HEAD`). For each one the diff touches, one line naming it and saying how it is handled
+   - **Exceptions**: every check this PR disables, every known-problem list it adds to, and every new code comment that states a reason, each with its justification, or "none". The justification goes here, never in the code
    - Decisions made without a human
    - anything left undone
    Never deploy. Merging the PR is the human's deploy step.
