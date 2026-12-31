@@ -117,6 +117,9 @@ Post the report on the PR as soon as the checks are done, before asking the user
 ### Needs your decision
 1. <question> — **My recommendation:** <answer>
 
+### Schema changes
+- [<schema file>](<link to its diff in the PR>) — <what changed, in one line> (leave this section out only when no schema file changed)
+
 ### Fixed
 - <finding> → <what changed, commit> · found by: <checks>
 
@@ -153,7 +156,9 @@ Post the report on the PR as soon as the checks are done, before asking the user
 
 ## 6. Decisions with the user
 
-Show the user a short summary: status, then the numbered questions. These rules apply:
+Show the user a short summary: status, then a link to every changed schema file, then the numbered questions. These rules apply:
+
+- **Schema links.** The user reads every schema change in detail. When the PR changes a database schema file, or a file that defines its columns (the agent docs name them), link that file's diff in the summary and again in the merge offer, even when only comments changed. The link is `<PR url>/files#diff-<sha256 of the file's repo path>`; get the hash with `printf '%s' <path> | shasum -a 256`.
 
 - Ask at most 4 questions per round, the most consequential first.
 - Under each question, write `**My recommendation:** <answer>`.
@@ -182,7 +187,7 @@ The gate is clear only when all of these are true:
 - Every review thread and bot comment is answered.
 - Schema safety passed, if it ran.
 
-Then offer the merge in one message: the gate results, the preview link, every **Before you merge** note, and the "couldn't verify" list, so the user can try those steps first if they want. Wait for "merge".
+Then offer the merge in one message: the gate results, the preview link, the schema links (section 6), every **Before you merge** note, and the "couldn't verify" list, so the user can try those steps first if they want. Wait for "merge".
 
 On "merge", squash-merge with the PR title as the subject and `Closes #<n>` in the body (`gh pr merge <url> --squash`). Then run `board set <n> Done --top` for the issue and for every other issue the PR closes, so each lands at the top of the Done column (newest first). The board's own automation also sets Done when the PR merges, but it leaves the card wherever it was; running `board set` after it is safe.
 
