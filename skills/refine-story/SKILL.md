@@ -49,6 +49,8 @@ Steer the questions toward what an unattended implementer would otherwise have t
 
 When a question is how code should tell what some text means (prose, a player's words, a model's answer), one option must be asking a model, and it is the default recommendation. Never offer only word lists, patterns or stop lists, even when the issue suggests them (#332 did, and the list had to be deleted at ship time).
 
+When a design promises that something sent outside the app carries "no X" (no story text, no personal data), list every field that is sent, including error messages, and say what happens to each. wego-rpg #378 filtered the extra fields but sent error messages "as written", and those can quote a model's whole answer.
+
 The decisions are the user's. Your recommendations are proposals until the user replies. These rules override `grilling`'s round format:
 
 - Ask at most 4 questions per round, the most consequential first. Hold the rest for later rounds.
