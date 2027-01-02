@@ -194,7 +194,7 @@ On "merge", squash-merge with the PR title as the subject and `Closes #<n>` in t
 ## 8. After the merge
 
 - Watch the production deploy and the post-deploy smoke run that the `## Shipping` section names, and report the result.
-- **If either fails**, file a bug issue linked to this one with the `create-story` skill, put it at the top of Backlog (`board set <bug> Backlog --top`), and offer the user a rollback with the exact steps. Don't roll back yourself.
+- **If either fails**, file a bug issue linked to this one with the `create-story` skill, with priority Urgent, put it at the top of Backlog (`board set <bug> Backlog --top`), and offer the user a rollback with the exact steps. Don't roll back yourself.
 - **Clean up**, with the `finishing-a-development-branch` skill's safety rules: remove the PR's worktree, local branch and remote branch, if GitHub didn't already delete it. The prototype went with the branch, and the design's link to it still works.
 - **Batch count**: count the merges since the newest eval baseline that touched a story-affecting path, with the command the agent docs name. At the threshold they give, offer the full eval with its expected cost. Run it only on the user's yes, as the docs describe. A `worse` verdict is shown to the user with the numbers; never act on it without their yes.
 - Update the report's status for the last time, and confirm in one line. Offer to ship the next In review issue.

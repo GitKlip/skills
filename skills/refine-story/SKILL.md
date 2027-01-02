@@ -17,7 +17,7 @@ If that file is missing, ask the user for the board owner and project number, an
 ## 1. Pick the issue
 
 - If an issue number was passed, use it, whatever column it is in.
-- Otherwise run `board list Backlog`, and take the first issue. Show the next four too, in one line each, so the user can swap.
+- Otherwise run `board list Backlog`. It is in priority order, and the last column names the open issues each one waits on. Take the first issue that waits on nothing. Show the next four like it too, in one line each with their priority, so the user can swap. Name any higher issue you skipped and what it waits on.
 
 Then move into the issue's worktree, and do all of this skill's work there:
 
@@ -87,6 +87,10 @@ Before you draft, list everything you are assuming that the user has not explici
 If the design spawns a child process of a script, one assumption must say whether the child inherits the parent's environment or loads its own, checked against CI, where `.env.local` doesn't exist (#313's child `--env-file=.env.local` would have died there).
 End with `Anything wrong or missing? Reply "all good" or correct by number.`, then stop and wait. Don't draft until the user replies.
 
+## 3c. Check the priority
+
+Check the issue's priority against the **Priority** section of the `create-story` skill, using what the interview taught you. Say nothing if it still holds. If it changed, or the issue has none, propose the new one with a one-line reason next to the design in step 4. After the user agrees, run `board priority <n> <level>`.
+
 ## 4. Write the design
 
 Draft the section below and show it to the user. Revise it until they approve.
@@ -124,4 +128,4 @@ Write the body to a temp file and run `gh issue edit <n> --body-file <file>`, wh
 2. Before pushing, check the agent docs for what a push triggers (a preview deploy, a backend deploy). If they say a push deploys anything shared, follow what they say, and tell the user before you push. Then push the branch (`git push -u origin <branch>`).
 3. Stop the dev server you started (kill its process; don't leave it running in the background). Restore every file it rewrote, the way the agent docs say (for example `git checkout <file>`), and check `git status` is clean: the build loop won't start in a dirty worktree.
 4. If the design links the prototype, put the pushed commit's SHA in that link, then update the issue body again. Then tell the user the GitHub link, plus the run command and URLs from step 3a.
-5. Run `board set <n> Ready --bottom`, so it goes to the bottom of the Ready column and the issues refined earlier get built first. Confirm in one line, and offer to refine the next one.
+5. Run `board set <n> Ready --by-priority`, so it goes below the Ready issues of the same or higher priority. Higher priorities get built first, then earlier milestones, then the issues refined earlier. Confirm in one line, and offer to refine the next one.

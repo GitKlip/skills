@@ -7,7 +7,8 @@ The repo is the current one (gh repo view). The board and area tags come from
 
   story.py lint --title T --body-file F       check the format; exit 1 on errors
   story.py permalink <path>[:<start>[-<end>]]  link to a file pinned to a pushed commit
-  story.py create --title T --body-file F [--tag CORE] [--type Feature] [--priority High] [--status Backlog]
+  story.py create --title T --body-file F [--tag CORE] [--type Feature]
+                  --priority High --milestone "01 Friends" [--status Backlog]
   story.py verify <issue>                      re-check the issue as GitHub stored it
 
 create runs lint first, and reuses an issue with the exact same title instead of
@@ -219,6 +220,14 @@ def priority_of(repo_name, number):
     return next((v["name"] for v in nodes if (v.get("field") or {}).get("name") == "Priority"), None)
 
 
+def milestone_named(repo_name, prefix):
+    titles = [m["title"] for m in json.loads(run("gh", "api", f"repos/{repo_name}/milestones?per_page=100"))]
+    matches = [t for t in titles if t.startswith(prefix)]
+    if len(matches) != 1:
+        sys.exit(f"milestone {prefix!r} matches {matches or 'nothing'} (open: {', '.join(titles)})")
+    return matches[0]
+
+
 def create(args):
     cfg, repo_name = config(), repo()
     body = Path(args.body_file).read_text()
@@ -231,6 +240,9 @@ def create(args):
                           "issue_number": existing["number"], "issue_url": existing["url"]}))
         return
 
+    if not args.priority:
+        warn("no --priority given; the story goes to the bottom of the column, ungraded")
+    milestone = milestone_named(repo_name, args.milestone) if args.milestone else None
     tag = args.tag or re.match(r"^\[([A-Z]+)\]", args.title).group(1)
     label = f"area:{tag.lower()}"
     ensure_label(repo_name, label)
@@ -245,8 +257,13 @@ def create(args):
     item_id = json.loads(run("gh", "project", "item-add", str(cfg["project"]), "--owner", cfg["owner"],
                              "--url", url, "--format", "json"))["id"]
     set_field(cfg, project_id, item_id, "Status", args.status)
+    if milestone:
+        run("gh", "issue", "edit", str(number), "--repo", repo_name, "--milestone", milestone)
     if args.priority:
         set_priority(cfg, repo_name, number, project_id, item_id, args.priority)
+        placed = subprocess.run(["board", "place", str(number)], capture_output=True, text=True)
+        if placed.returncode != 0:
+            warn(f"created #{number}, but could not place it by priority; run: board place {number}")
 
     print(json.dumps({"created": True, "title": args.title, "issue_number": number, "issue_url": url}))
 
@@ -256,7 +273,7 @@ def create(args):
 def verify(number):
     cfg, repo_name = config(), repo()
     issue = json.loads(run("gh", "issue", "view", str(number), "--repo", repo_name, "--json",
-                           "title,body,labels,url,issueType,projectItems"))
+                           "title,body,labels,url,issueType,projectItems,milestone"))
     ok = report(*lint(issue["title"], issue["body"], cfg.get("tags", {})))
     on_board = [p for p in issue.get("projectItems", [])]
     labels = [l["name"] for l in issue["labels"]]
@@ -266,6 +283,7 @@ def verify(number):
         "labels": labels,
         "type": (issue.get("issueType") or {}).get("name"),
         "priority": priority_of(repo_name, number),
+        "milestone": (issue.get("milestone") or {}).get("title"),
         "board": [{"project": p.get("title"), "status": (p.get("status") or {}).get("name")} for p in on_board],
     }, indent=1))
     if not ok or not on_board:
@@ -288,7 +306,8 @@ def main():
     p_create.add_argument("--body-file", required=True)
     p_create.add_argument("--tag", help="area tag; defaults to the title's [TAG]")
     p_create.add_argument("--type", default="", help="native Issue Type, e.g. Feature or Spike")
-    p_create.add_argument("--priority", default="", help="Priority option, if the board has one")
+    p_create.add_argument("--priority", default="", help="Urgent, High, Medium or Low")
+    p_create.add_argument("--milestone", default="", help="an open milestone's title, or a unique start of it")
     p_create.add_argument("--status", default="Backlog")
 
     p_verify = sub.add_parser("verify")

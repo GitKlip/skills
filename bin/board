@@ -6,16 +6,27 @@ Only issues from the current repo are used. list and next-ready skip closed
 issues; status and set also work on closed ones, so a merged issue can be moved to Done. This uses GraphQL directly because
 `gh project item-list` returned no items for a board that has them.
 
-  board list <status>         issues in that column, in board order (number, has-design, title)
+  board list <status>         issues in that column, in board order
+                              (number, has-design, title, priority, open issues it waits on)
   board next-ready            first Ready issue whose body has a "## Design" section and
                               no open issue on its "Depends on" line (skips say why on stderr)
   board waits <issue>         the open issues its "Depends on" line names, one per line
   board status <issue>        the issue's current column
   board pr <issue>            the issue's open PR, as "<url><TAB><branch>"; empty if none.
                               Build branches are named <issue>_<words>, e.g. 168_llm_judge
-  board set <issue> <status> [--top|--bottom]
+  board set <issue> <status> [--top|--bottom|--by-priority]
                               move the issue to that column; --top / --bottom also put it
-                              above / below every other card already in that column
+                              above / below every other card already in that column;
+                              --by-priority puts it where "place" would
+  board priority <issue> <level>
+                              set Priority (Urgent, High, Medium, Low), then "place" it
+  board place <issue>         move the issue, within its column, below every card of higher
+                              priority, or of the same priority and the same or an earlier milestone
+  board grade <file> [--apply]
+                              grade many issues at once. The file has one tab-separated line per
+                              issue, in the order wanted within its column:
+                              number, priority, milestone (a unique prefix; blank keeps it), reason.
+                              Prints every line with what would change; saves only with --apply
 """
 import json
 import re
@@ -23,6 +34,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+LEVELS = ["Urgent", "High", "Medium", "Low"]
 DESIGN_HEADING = "## Design"
 # A hard prerequisite is written on a line starting "Depends on" (create-story), e.g.
 # "Depends on: #328 Write the World Bible" or "**Depends on:** #332, #334".
@@ -40,7 +52,11 @@ query($owner: String!, $number: Int!, $after: String) {
           nodes {
             id
             fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
-            content { ... on Issue { number title body state repository { nameWithOwner } } }
+            content { ... on Issue { 
+              id number title body state repository { nameWithOwner } milestone { title }
+              issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue {
+                name field { ... on IssueFieldSingleSelect { name } } } } }
+            } }
           }
         }
       }
@@ -60,6 +76,20 @@ mutation($project: ID!, $item: ID!, $field: ID!, $option: String!) {
 MOVE_AFTER = """
 mutation($project: ID!, $item: ID!, $after: ID) {
   updateProjectV2ItemPosition(input: {projectId: $project, itemId: $item, afterId: $after}) {
+    clientMutationId
+  }
+}
+"""
+
+
+PRIORITY_FIELD = """
+query($owner: String!) { organization(login: $owner) { issueFields(first: 50) { nodes {
+  ... on IssueFieldSingleSelect { id name options { id name } } } } } }
+"""
+
+SET_PRIORITY = """
+mutation($issue: ID!, $field: ID!, $option: ID!) {
+  setIssueFieldValue(input: {issueId: $issue, issueFields: [{fieldId: $field, singleSelectOptionId: $option}]}) {
     clientMutationId
   }
 }
@@ -103,6 +133,10 @@ def load_board():
                 continue
             items.append({
                 "item_id": node["id"],
+                "issue_id": issue["id"],
+                "priority": next((v["name"] for v in issue["issueFieldValues"]["nodes"]
+                                  if (v.get("field") or {}).get("name") == "Priority"), None),
+                "milestone": (issue.get("milestone") or {}).get("title"),
                 "open": issue.get("state") == "OPEN",
                 "status": (node.get("fieldValueByName") or {}).get("name"),
                 "number": issue["number"],
@@ -150,6 +184,100 @@ def move_within_column(project, item_id, status, where):
     index = order.index(column[0])
     graphql(MOVE_AFTER, project=project["id"], item=item_id,
             after=order[index - 1] if index > 0 else None)
+
+
+def rank(item):
+    level = LEVELS.index(item["priority"]) if item["priority"] in LEVELS else len(LEVELS)
+    return level, item["milestone"] or "~"
+
+
+def column_of(items, status):
+    return [i for i in items if i["open"] and (i["status"] or "").lower() == (status or "").lower()]
+
+
+def place(project, items, item, status):
+    others = [i for i in column_of(items, status) if i is not item]
+    before = [i for i in others if rank(i) <= rank(item)]
+    if before:
+        graphql(MOVE_AFTER, project=project["id"], item=item["item_id"], after=before[-1]["item_id"])
+    else:
+        move_within_column(project, item["item_id"], status, "--top")
+
+
+def level_named(name):
+    for level in LEVELS:
+        if level.lower() == name.lower():
+            return level
+    sys.exit(f"board: no priority '{name}' (have: {', '.join(LEVELS)})")
+
+
+def priority_setter():
+    nodes = graphql(PRIORITY_FIELD, owner=config()["owner"])["organization"]["issueFields"]["nodes"]
+    field = next((f for f in nodes if f.get("name") == "Priority"), None)
+    if not field:
+        sys.exit("board: the organization has no Priority issue field")
+    options = {o["name"]: o["id"] for o in field["options"]}
+    return lambda item, level: graphql(SET_PRIORITY, issue=item["issue_id"], field=field["id"],
+                                       option=options[level])
+
+
+def read_grades(path, items):
+    milestones = json.loads(run("gh", "api", "repos/{owner}/{repo}/milestones?per_page=100"))
+    titles = [m["title"] for m in milestones]
+    grades = []
+    for line in Path(path).read_text().splitlines():
+        if not line.strip():
+            continue
+        number, level, prefix, reason = (line.split("\t") + ["", "", ""])[:4]
+        item = find(items, int(number))
+        milestone = item["milestone"]
+        if prefix:
+            matches = [t for t in titles if t.startswith(prefix)]
+            if len(matches) != 1:
+                sys.exit(f"board: #{number}: milestone prefix '{prefix}' matches {matches or 'nothing'}")
+            milestone = matches[0]
+        grades.append((item, level_named(level), milestone, reason))
+    numbers = [g[0]["number"] for g in grades]
+    repeated = {n for n in numbers if numbers.count(n) > 1}
+    if repeated:
+        sys.exit(f"board: graded more than once: {sorted(repeated)}")
+    return grades
+
+
+def grade(project, items, path, apply):
+    grades = read_grades(path, items)
+    graded = {item["number"]: level for item, level, _, _ in grades}
+    for item, level, _, _ in grades:
+        for n in open_dependencies(items, item):
+            if n in graded and LEVELS.index(graded[n]) > LEVELS.index(level):
+                sys.exit(f"board: #{item['number']} is {level} but waits on #{n}, graded {graded[n]}")
+    for status in dict.fromkeys(item["status"] for item, *_ in grades):
+        missing = [i["number"] for i in column_of(items, status) if i["number"] not in graded]
+        if missing:
+            print(f"board: not graded in {status}: {missing}", file=sys.stderr)
+    save = priority_setter() if apply else None
+    after = {}
+    for item, level, milestone, reason in grades:
+        changes = []
+        if level != item["priority"]:
+            changes.append(f"priority {item['priority'] or 'none'} → {level}")
+            if apply:
+                save(item, level)
+        if milestone != item["milestone"]:
+            changes.append(f"milestone {item['milestone'] or 'none'} → {milestone}")
+            if apply:
+                run("gh", "issue", "edit", str(item["number"]), "--milestone", milestone)
+        if apply:
+            status = item["status"]
+            if status in after:
+                graphql(MOVE_AFTER, project=project["id"], item=item["item_id"], after=after[status])
+            else:
+                move_within_column(project, item["item_id"], status, "--top")
+            after[status] = item["item_id"]
+        print(f"#{item['number']}\t{level}\t{item['title']}\t{reason}\t{'; '.join(changes) or 'same'}")
+    print("saved" if apply else "nothing saved; add --apply to save", file=sys.stderr)
+
+
 def option_for(project, status):
     for option in project["field"]["options"]:
         if option["name"].lower() == status.lower():
@@ -174,9 +302,22 @@ def main(argv):
 
     if command == "list" and len(rest) == 1:
         option_for(project, rest[0])  # validates the name
-        for item in items:
-            if item["open"] and (item["status"] or "").lower() == rest[0].lower():
-                print(f"{item['number']}\t{'design' if item['has_design'] else '-'}\t{item['title']}")
+        for item in column_of(items, rest[0]):
+            waits = ", ".join(f"#{n}" for n in open_dependencies(items, item))
+            print(f"{item['number']}\t{'design' if item['has_design'] else '-'}\t{item['title']}\t"
+                  f"{item['priority'] or 'no priority'}\t{'waits on ' + waits if waits else '-'}")
+    elif command == "place" and len(rest) == 1:
+        item = find(items, int(rest[0]))
+        place(project, items, item, item["status"])
+        print(f"#{item['number']} placed in {item['status']} as {item['priority'] or 'no priority'}")
+    elif command == "priority" and len(rest) == 2:
+        item, level = find(items, int(rest[0])), level_named(rest[1])
+        priority_setter()(item, level)
+        item["priority"] = level
+        place(project, items, item, item["status"])
+        print(f"#{item['number']} → {level}, placed in {item['status']}")
+    elif command == "grade" and len(rest) in (1, 2) and rest[1:] in ([], ["--apply"]):
+        grade(project, items, rest[0], bool(rest[1:]))
     elif command == "next-ready" and not rest:
         for item in items:
             if item["open"] and (item["status"] or "").lower() == "ready" and item["has_design"]:
@@ -202,11 +343,14 @@ def main(argv):
                 return
     elif command == "status" and len(rest) == 1:
         print(find(items, int(rest[0]))["status"])
-    elif command == "set" and len(rest) in (2, 3) and rest[2:] in ([], ["--top"], ["--bottom"]):
+    elif command == "set" and len(rest) in (2, 3) and rest[2:] in (
+            [], ["--top"], ["--bottom"], ["--by-priority"]):
         item = find(items, int(rest[0]))
         graphql(SET_STATUS, project=project["id"], item=item["item_id"],
                 field=project["field"]["id"], option=option_for(project, rest[1]))
-        if rest[2:]:
+        if rest[2:] == ["--by-priority"]:
+            place(project, items, item, rest[1])
+        elif rest[2:]:
             move_within_column(project, item["item_id"], rest[1], rest[2])
         print(f"#{item['number']} → {rest[1]}{' (' + rest[2][2:] + ')' if rest[2:] else ''}")
     else:
